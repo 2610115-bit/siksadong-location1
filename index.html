@@ -54,6 +54,9 @@ footer{font-size:11px;color:var(--muted);line-height:1.6;padding:14px 3px}
   <p class="sub">학교, 아파트, 학원, 공원 등 장소명을 검색하고 결과를 선택하세요. 선택한 장소가 좌표와 거리 계산에 반영됩니다.</p>
   <label for="placeSearch">타겟 장소 검색</label>
   <div class="row"><input id="placeSearch" placeholder="예: 일산양일중학교"><button id="searchBtn" class="smallbtn">검색</button></div>
+  <label for="mapTargetName">지도에서 찍을 타겟 이름 (선택)</label>
+  <input id="mapTargetName" placeholder="예: 주변 아파트 / 학교 / 상가">
+  <button id="targetMode" class="secondary" style="width:100%;margin-top:8px">지도에서 타겟 여러 곳 추가하기</button>
   <div id="searchResults" class="status"></div>
   <div id="targets" class="target-list"></div>
   <div class="pills" style="margin-top:8px"><span class="pill">학교</span><span class="pill">아파트</span><span class="pill">학원</span><span class="pill">기타 생활시설</span></div>
@@ -97,7 +100,7 @@ footer{font-size:11px;color:var(--muted);line-height:1.6;padding:14px 3px}
 'use strict';
 const $=id=>document.getElementById(id);
 const initial=[37.6778,126.8156];
-let map, origin=null, originMarker=null, originCircle=null, originPick=false;
+let map, origin=null, originMarker=null, originCircle=null, originPick=false, targetPick=false, mapTargetCount=0;
 let targets=[], targetLayers=[], cafes=[], cafeLayers=[], candidates=[], candidateLayers=[], selected=-1, searchMarkers=[];
 const radiusEl=$('radius');
 function setStatus(id,msg){$(id).textContent=msg}
@@ -105,7 +108,13 @@ function initMap(){
  if(!window.L){setStatus('analysisStatus','지도 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.');$('map').innerHTML='<div style="padding:25px;color:#a33">지도를 불러오지 못했습니다. 인터넷 연결 또는 지도 라이브러리 접근을 확인해 주세요.</div>';return}
  map=L.map('map',{zoomControl:true}).setView(initial,15);
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors',subdomains:'abc'}).addTo(map);
- map.on('click',e=>{if(originPick){setOrigin(e.latlng);originPick=false;$('originMode').textContent='지도에서 원점 다시 지정하기';}});
+ map.on('click',e=>{
+  if(originPick){
+   setOrigin(e.latlng);originPick=false;$('originMode').textContent='지도에서 원점 다시 지정하기';
+   $('targetMode').classList.remove('dark');return;
+  }
+  if(targetPick){addMapTarget(e.latlng);}
+ });
  setTimeout(()=>map.invalidateSize(),300);
 }
 function setOrigin(ll){
@@ -133,7 +142,27 @@ async function geocode(q){
  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&country=kr&limit=7&q='+encodeURIComponent(q+' 식사동 고양시');
  const r=await fetch(url,{headers:{'Accept-Language':'ko'}});if(!r.ok)throw new Error('검색 서버 응답 오류');return await r.json();
 }
-$('originMode').onclick=()=>{originPick=true;$('originMode').textContent='지도에서 원점을 선택하세요';setStatus('originStatus','지도의 원하는 위치를 눌러 원점을 지정하세요.')};
+$('originMode').onclick=()=>{
+ originPick=true;targetPick=false;
+ $('originMode').textContent='지도의 원점을 선택하세요';
+ $('targetMode').textContent='지도에서 타겟 여러 곳 추가하기';
+ $('targetMode').classList.remove('dark');
+ setStatus('originStatus','지도의 원하는 위치를 눌러 원점을 지정하세요.');
+};
+$('targetMode').onclick=()=>{
+ targetPick=!targetPick;originPick=false;
+ $('originMode').textContent='지도에서 원점 지정하기';
+ $('targetMode').textContent=targetPick?'타겟 추가 모드 켜짐 · 지도에서 계속 누르기':'지도에서 타겟 여러 곳 추가하기';
+ $('targetMode').classList.toggle('dark',targetPick);
+ setStatus('searchResults',targetPick?'지도를 누를 때마다 타겟이 하나씩 추가됩니다. 여러 곳을 연속으로 선택할 수 있어요.':'지도 타겟 선택 모드를 종료했습니다.');
+};
+function addMapTarget(ll){
+ mapTargetCount++;
+ const label=$('mapTargetName').value.trim()||`지도에서 선택한 타겟 ${mapTargetCount}`;
+ const fake={lat:String(ll.lat),lon:String(ll.lng),name:label,display_name:`지도에서 직접 선택 · ${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`};
+ addTarget(fake);
+ setStatus('searchResults',`'${label}' 타겟을 추가했습니다. 계속 지도에서 다른 위치를 눌러 추가할 수 있습니다.`);
+}
 $('searchBtn').onclick=doSearch;
 $('placeSearch').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});
 async function doSearch(){
